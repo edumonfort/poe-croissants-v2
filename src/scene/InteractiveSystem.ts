@@ -54,14 +54,14 @@ export class InteractiveSystem {
     this.canvas.addEventListener('pointerdown', this.onPointerDown);
     window.addEventListener('pointermove', this.onPointerMove);
     window.addEventListener('pointerup', this.onPointerUp);
-    window.addEventListener('pointercancel', this.onPointerUp);
+    window.addEventListener('pointercancel', this.onPointerCancel);
   }
 
   dispose(): void {
     this.canvas.removeEventListener('pointerdown', this.onPointerDown);
     window.removeEventListener('pointermove', this.onPointerMove);
     window.removeEventListener('pointerup', this.onPointerUp);
-    window.removeEventListener('pointercancel', this.onPointerUp);
+    window.removeEventListener('pointercancel', this.onPointerCancel);
   }
 
   private setNdc(clientX: number, clientY: number): void {
@@ -124,12 +124,15 @@ export class InteractiveSystem {
     }
 
     // 3. Hitboxes AABB individuales de estaciones fusionadas estáticamente (incluyendo ColdBowlHam/Cheese/Salad y WasteBin)
-    for (const hb of this.kitchen.stationHitBoxes) {
-      if (this.raycaster.ray.intersectBox(hb.box, hitPt)) {
-        const d = hitPt.distanceTo(this.raycaster.ray.origin);
-        if (d < bestDist && !(bestId && bestId.startsWith('piece:') && bestDist - d < 0.08)) {
-          bestDist = d;
-          bestId = hb.id;
+    // Si el rayo ya impactó directamente una malla 3D de croissant ('piece:*'), las estaciones debajo (charola/rejilla/plato/tabla) no deben robar el hit.
+    if (!(bestId && bestId.startsWith('piece:'))) {
+      for (const hb of this.kitchen.stationHitBoxes) {
+        if (this.raycaster.ray.intersectBox(hb.box, hitPt)) {
+          const d = hitPt.distanceTo(this.raycaster.ray.origin);
+          if (d < bestDist) {
+            bestDist = d;
+            bestId = hb.id;
+          }
         }
       }
     }
@@ -205,32 +208,55 @@ export class InteractiveSystem {
     }
   };
 
-  private onPointerUp = (e: PointerEvent): void => {
-    if (this.activePointerId !== e.pointerId) return;
+  private clearInteractionState(): void {
     this.activePointerId = null;
+    this.draggingPieceId = null;
+    this.swipingCutPieceId = null;
+    this.draggingToolId = null;
+    this.downHitId = null;
+    this.kitchen.setDraggingPiece(null);
+  }
 
+  private onPointerCancel = (e: PointerEvent): void => {
+    if (this.activePointerId !== e.pointerId) return;
     if (this.holdingWash) {
       this.holdingWash = false;
+      this.callbacks.onWashHoldEnd();
+    }
+    this.clearInteractionState();
+  };
+
+  private onPointerUp = (e: PointerEvent): void => {
+    if (this.activePointerId !== e.pointerId) return;
+
+    const wasHoldingWash = this.holdingWash;
+    const swipingPieceId = this.swipingCutPieceId;
+    const toolId = this.draggingToolId;
+    const pieceId = this.draggingPieceId;
+    const hitId = this.downHitId;
+    const moved = this.movedDist;
+
+    this.holdingWash = false;
+    this.clearInteractionState();
+
+    if (wasHoldingWash) {
       this.callbacks.onWashHoldEnd();
       return;
     }
 
     // 1. Gesto swipe horizontal directo sobre croissant en tabla de corte (Acto 3)
-    if (this.swipingCutPieceId && this.movedDist >= 24) {
+    if (swipingPieceId && moved >= 24) {
       const dx = e.clientX - this.downX;
       const dy = e.clientY - this.downY;
       let angleDeg = (Math.atan2(dy, dx) * 180) / Math.PI;
       if (angleDeg > 90) angleDeg -= 180;
       if (angleDeg < -90) angleDeg += 180;
-      this.callbacks.onSwipeCutPiece(this.swipingCutPieceId, Math.round(angleDeg));
-      this.swipingCutPieceId = null;
+      this.callbacks.onSwipeCutPiece(swipingPieceId, Math.round(angleDeg));
       return;
     }
 
     // 2. Arrastre de herramienta o bowl frío hacia una pieza
-    if (this.draggingToolId && this.movedDist >= 18) {
-      const toolId = this.draggingToolId;
-      this.draggingToolId = null;
+    if (toolId && moved >= 18) {
       const dropHit = this.raycastAt(e.clientX, e.clientY);
       const targetPieceId = dropHit?.startsWith('piece:') ? dropHit.slice(6) : null;
       this.callbacks.onDragToolToPiece(toolId, targetPieceId);
@@ -238,11 +264,7 @@ export class InteractiveSystem {
     }
 
     // 3. Arrastre de croissant hacia charola, rejilla, plato, cubo de merma u horno
-    if (this.draggingPieceId && this.movedDist > 12) {
-      const pieceId = this.draggingPieceId;
-      this.draggingPieceId = null;
-      this.kitchen.setDraggingPiece(null);
-
+    if (pieceId && moved > 12) {
       // Primero raycast directo sobre estación destino (hornos, microondas, waste_bin, rack, plate)
       const dropHit = this.raycastAt(e.clientX, e.clientY);
       if (
@@ -294,16 +316,12 @@ export class InteractiveSystem {
       return;
     }
 
-    this.draggingPieceId = null;
-    this.swipingCutPieceId = null;
-    this.draggingToolId = null;
-
     // 4. Tap limpio (< 16 px)
-    if (this.movedDist <= 16 && this.downHitId) {
-      if (this.downHitId.startsWith('piece:')) {
-        this.callbacks.onTapPiece(this.downHitId.slice(6));
+    if (moved <= 16 && hitId) {
+      if (hitId.startsWith('piece:')) {
+        this.callbacks.onTapPiece(hitId.slice(6));
       } else {
-        this.callbacks.onTapStation(this.downHitId);
+        this.callbacks.onTapStation(hitId);
       }
     }
   };

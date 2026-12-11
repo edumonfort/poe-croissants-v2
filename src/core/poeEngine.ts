@@ -89,9 +89,15 @@ export function poeToRealSeconds(
     case 'conveccion':
       return poeSeconds / DUAL_CLOCK_CONFIG.CONVECTION_SCALE;
     case 'tostador':
-      // 3:30 (210s POE) usa 14.5s reales (alerta a 12s + ventana completa de 2.5s)
-      if (Math.abs(poeSeconds - DUAL_CLOCK_CONFIG.TOASTER_POE_S) < 1) {
-        return DUAL_CLOCK_CONFIG.TOASTER_REAL_S;
+      // 3:30 (210s POE) usa 16.8s reales: 12s hasta Min 3 + 4.8s reales de ventana ralentizada
+      if (poeSeconds > DUAL_CLOCK_CONFIG.TOASTER_ALERT_POE_S) {
+        const extraPoe = poeSeconds - DUAL_CLOCK_CONFIG.TOASTER_ALERT_POE_S;
+        const baseTailPoe = DUAL_CLOCK_CONFIG.TOASTER_POE_S - DUAL_CLOCK_CONFIG.TOASTER_ALERT_POE_S;
+        const tailReal = Math.max(
+          DUAL_CLOCK_CONFIG.TOASTER_WATCH_WINDOW_REAL_S,
+          (extraPoe / baseTailPoe) * DUAL_CLOCK_CONFIG.TOASTER_WATCH_WINDOW_REAL_S
+        );
+        return roundTo(DUAL_CLOCK_CONFIG.TOASTER_ALERT_REAL_S + tailReal, 4);
       }
       return poeSeconds / DUAL_CLOCK_CONFIG.TOASTER_SCALE;
     case 'rejilla':
@@ -164,9 +170,9 @@ export function checkTraySpacing(
     if (itemClearance + EPSILON < edgeMargin) {
       edgeViolations.push(box.id);
       if (itemClearance < -EPSILON) {
-        violations.push(`Pieza ${box.id} fuera de la charola.`);
+        violations.push('Un croissant quedó fuera de la charola.');
       } else {
-        violations.push(`Pieza ${box.id} demasiado cerca del borde.`);
+        violations.push('Un croissant está demasiado cerca del borde de la charola.');
       }
     }
   }
@@ -197,8 +203,10 @@ export function checkTraySpacing(
       if (gapM < minGapM) minGapM = gapM;
 
       if (!pairValid) {
+        const rawGapCm = Math.max(0, gapM * 100);
+        const displayGapCm = Math.min(2.9, Math.floor(rawGapCm * 10 + 1e-6) / 10);
         violations.push(
-          `${POE_FEEDBACK_MESSAGES.SPACING_TOO_CLOSE} (${(gapM * 100).toFixed(1)} cm)`
+          `${POE_FEEDBACK_MESSAGES.SPACING_TOO_CLOSE} (${displayGapCm.toFixed(1)} cm)`
         );
       }
     }
@@ -1064,7 +1072,7 @@ export class POEEngine {
 
     const piece = this.pieces.get(pieceId);
     if (!piece) {
-      return this.fail('PIECE_NOT_FOUND', `Pieza no encontrada: ${pieceId}.`);
+      return this.fail('PIECE_NOT_FOUND', 'No se encontró el croissant seleccionado.');
     }
 
     const candidate: TrayItemPlacement = {
@@ -1109,7 +1117,7 @@ export class POEEngine {
 
     const piece = this.pieces.get(pieceId);
     if (!piece) {
-      return this.fail('PIECE_NOT_FOUND', `Pieza no encontrada: ${pieceId}.`);
+      return this.fail('PIECE_NOT_FOUND', 'No se encontró el croissant seleccionado.');
     }
 
     if (piece.hasCompletedThermalCycle || piece.qualityState !== 'crudo') {
@@ -1460,7 +1468,7 @@ export class POEEngine {
     }
     const slot = this.ovenSlots[slotIndex];
     const piece = this.pieces.get(pieceId);
-    if (!piece) return this.fail('PIECE_NOT_FOUND', `Pieza no encontrada: ${pieceId}.`);
+    if (!piece) return this.fail('PIECE_NOT_FOUND', 'No se encontró el croissant seleccionado.');
 
     piece.cumulativePoeBakeS += slot.poeElapsedS;
     piece.bakeHistory.push({
@@ -1728,7 +1736,7 @@ export class POEEngine {
     if (guard) return guard;
 
     const piece = this.pieces.get(pieceId);
-    if (!piece) return this.fail('PIECE_NOT_FOUND', `Pieza no encontrada: ${pieceId}.`);
+    if (!piece) return this.fail('PIECE_NOT_FOUND', 'No se encontró el croissant seleccionado.');
 
     if (tool !== 'cuchillo_sierra') {
       this.recordTaskError(piece.taskId, 'Usa el cuchillo de sierra para cortar.', 15);
@@ -1767,7 +1775,7 @@ export class POEEngine {
     if (guard) return guard;
 
     const piece = this.pieces.get(pieceId);
-    if (!piece) return this.fail('PIECE_NOT_FOUND', `Pieza no encontrada: ${pieceId}.`);
+    if (!piece) return this.fail('PIECE_NOT_FOUND', 'No se encontró el croissant seleccionado.');
 
     if (!piece.hasCompletedThermalCycle) {
       this.recordTaskError(piece.taskId, POE_FEEDBACK_MESSAGES.COLD_FILLING_IN_OVEN, 25);
@@ -1822,7 +1830,7 @@ export class POEEngine {
     if (guard) return guard;
 
     const piece = this.pieces.get(pieceId);
-    if (!piece) return this.fail('PIECE_NOT_FOUND', `Pieza no encontrada: ${pieceId}.`);
+    if (!piece) return this.fail('PIECE_NOT_FOUND', 'No se encontró el croissant seleccionado.');
 
     const isCold = filling === 'jamon_queso' || filling === 'ensalada';
     if (isCold) {
@@ -2076,7 +2084,7 @@ export class POEEngine {
       return this.fail('NOT_IN_CIERRE', 'La auditoría solo está activa en el cierre.');
     }
     const piece = this.getAuditPiece(auditId);
-    if (!piece) return this.fail('AUDIT_PIECE_NOT_FOUND', `Pieza no encontrada: ${auditId}.`);
+    if (!piece) return this.fail('AUDIT_PIECE_NOT_FOUND', 'No se encontró la pieza de inspección.');
 
     piece.inspectedBase = true;
     if (auditId === 'pieza_a') {
@@ -2100,7 +2108,7 @@ export class POEEngine {
       return this.fail('NOT_IN_CIERRE', 'La auditoría solo está activa en el cierre.');
     }
     const piece = this.getAuditPiece(auditId);
-    if (!piece) return this.fail('AUDIT_PIECE_NOT_FOUND', `Pieza no encontrada: ${auditId}.`);
+    if (!piece) return this.fail('AUDIT_PIECE_NOT_FOUND', 'No se encontró la pieza de inspección.');
 
     if (auditId === 'pieza_b' || piece.shelfLifeMinutes > PHASE_TIMINGS.MAX_SHELF_LIFE_MINUTES) {
       return this.fail(
@@ -2144,7 +2152,7 @@ export class POEEngine {
       Array.from(this.pieces.values()).find((p) => p.auditId === pieceIdOrAuditId);
 
     if (!piece) {
-      return this.fail('PIECE_NOT_FOUND', `Pieza no encontrada: ${pieceIdOrAuditId}.`);
+      return this.fail('PIECE_NOT_FOUND', 'No se encontró el croissant para merma.');
     }
 
     if (piece.auditId === 'pieza_a') {
@@ -2241,8 +2249,9 @@ export class POEEngine {
     this.elapsedS += dt;
     this.stepElapsedS += dt;
 
-    if (this.elapsedS > PHASE_TIMINGS.MAX_VALID_DURATION_S) {
+    if (!this.overtimeActive && this.elapsedS > PHASE_TIMINGS.MAX_VALID_DURATION_S) {
       this.overtimeActive = true;
+      this.emitFeedback('warning', 'OVERTIME_ACTIVE', POE_FEEDBACK_MESSAGES.OVERTIME_ACTIVE);
     }
 
     // Monitoreo vitrina abierta: auto-cierre 4 s tras extraer y aviso corriente de aire > 6 s
@@ -2268,18 +2277,34 @@ export class POEEngine {
       }
     }
 
-    // Avance de hornos con Doble Reloj
+    // Avance de hornos con Doble Reloj (tostador ralentiza el tramo final tras Min 3 para ventana 4.8 s reales)
     const completedSlots: ActiveOvenSlot[] = [];
     for (const slot of this.ovenSlots) {
       if (slot.completed) continue;
       slot.realElapsedS += dt;
-      slot.poeElapsedS = Math.min(slot.targetPoeS, slot.realElapsedS * slot.scaleFactor);
+      if (slot.equipment === 'tostador' && slot.targetPoeS > DUAL_CLOCK_CONFIG.TOASTER_ALERT_POE_S) {
+        const alertReal = DUAL_CLOCK_CONFIG.TOASTER_ALERT_REAL_S;
+        const tailReal = Math.max(0.5, slot.targetRealS - alertReal);
+        const tailPoe = slot.targetPoeS - DUAL_CLOCK_CONFIG.TOASTER_ALERT_POE_S;
+        if (slot.realElapsedS <= alertReal) {
+          slot.poeElapsedS = Math.min(
+            DUAL_CLOCK_CONFIG.TOASTER_ALERT_POE_S,
+            slot.realElapsedS * DUAL_CLOCK_CONFIG.TOASTER_SCALE
+          );
+        } else {
+          const tailFrac = Math.min(1, (slot.realElapsedS - alertReal) / tailReal);
+          slot.poeElapsedS = Math.min(slot.targetPoeS, DUAL_CLOCK_CONFIG.TOASTER_ALERT_POE_S + tailFrac * tailPoe);
+        }
+      } else {
+        slot.poeElapsedS = Math.min(slot.targetPoeS, slot.realElapsedS * slot.scaleFactor);
+      }
 
-      // Alerta obligatoria al Min 3 en Tostador (12 s reales / 180 s POE, ventana 2.5 s)
+      // Alerta obligatoria al Min 3 en Tostador (12 s reales / 180 s POE, ventana 4.8 s reales)
       if (
         slot.equipment === 'tostador' &&
         !slot.min3AlertTriggered &&
         !slot.min3Watched &&
+        slot.targetPoeS > DUAL_CLOCK_CONFIG.TOASTER_ALERT_POE_S &&
         slot.realElapsedS + EPSILON >= DUAL_CLOCK_CONFIG.TOASTER_ALERT_REAL_S
       ) {
         slot.min3AlertTriggered = true;

@@ -31,6 +31,9 @@ declare global {
       isForbiddenBadgeVisible: () => boolean;
       getHitBoxIds: () => string[];
       getVitrineShelfIds: () => string[];
+      getDraggingPieceId: () => string | null;
+      getPieceWorldPos: (id: string) => [number, number, number] | null;
+      getPieceScreenPos: (id: string) => { x: number; y: number } | null;
       raycastAt: (x: number, y: number) => string | null;
       tickSim: (seconds: number) => POESnapshot;
     };
@@ -48,6 +51,7 @@ async function bootstrap(): Promise<void> {
   let gameStarted = false;
   let washHolding = false;
   let washBubbleCooldown = 0;
+  let toasterAlertBeepCooldown = 0;
   let probePendingTimer: number | null = null;
   let hud!: HudController;
 
@@ -555,7 +559,26 @@ async function bootstrap(): Promise<void> {
     },
     onDropPieceOnTray: (pieceId, localX, localZ) => {
       audioEngine.playTap('ceramic');
-      const res = engine.placeOnTray(pieceId, { x: localX, z: localZ, rotationY: 1.45 });
+      // Snap magnético suave hacia slots válidos >= 3 cm en táctil (sin impedir pruebas de solape intencional)
+      const snap = engine.getSnapshot();
+      const otherTrayPieces = snap.pieces.filter(
+        (p) => p.location === 'charola' && p.id !== pieceId && p.trayPosition !== null
+      );
+      const traySlots = [-0.125, 0.0, 0.125];
+      let targetX = localX;
+      let targetZ = localZ;
+      let bestDist = 0.092;
+      for (const sx of traySlots) {
+        const occupied = otherTrayPieces.some((p) => Math.abs((p.trayPosition?.x ?? 0) - sx) < 0.068);
+        if (occupied) continue;
+        const dist = Math.hypot(localX - sx, localZ);
+        if (dist <= bestDist) {
+          bestDist = dist;
+          targetX = sx;
+          targetZ = Math.max(-0.024, Math.min(0.024, localZ));
+        }
+      }
+      const res = engine.placeOnTray(pieceId, { x: targetX, z: targetZ, rotationY: 1.45 });
       if (res.ok) audioEngine.vibrate(15);
     },
     onDropPieceOnStation: (pieceId, stationId) => {
@@ -617,6 +640,22 @@ async function bootstrap(): Promise<void> {
     isForbiddenBadgeVisible: () => kitchen.isForbiddenBadgeVisible(),
     getHitBoxIds: () => kitchen.stationHitBoxes.map((h) => h.id),
     getVitrineShelfIds: () => kitchen.vitrineShelfHitBoxes.map((h) => h.id),
+    getDraggingPieceId: () => kitchen.getDraggingPieceId(),
+    getPieceWorldPos: (id) => {
+      const p = kitchen.getPieceWorldPos(id);
+      return p ? [Number(p.x.toFixed(4)), Number(p.y.toFixed(4)), Number(p.z.toFixed(4))] : null;
+    },
+    getPieceScreenPos: (id) => {
+      const p = kitchen.getPieceWorldPos(id);
+      if (!p) return null;
+      const v = p.clone();
+      v.y += 0.026;
+      v.project(sceneManager.camera);
+      return {
+        x: Math.round((v.x * 0.5 + 0.5) * window.innerWidth),
+        y: Math.round((-v.y * 0.5 + 0.5) * window.innerHeight),
+      };
+    },
     raycastAt: (x, y) => interactive.raycastAt(x, y),
     tickSim: (seconds: number) => {
       const snap = engine.tick(seconds);
@@ -653,6 +692,18 @@ async function bootstrap(): Promise<void> {
     }
 
     const snap = gameStarted ? engine.tick(dt) : engine.getSnapshot();
+    const toasterAlertActive = snap.ovenSlots.some(
+      (s) => s.equipment === 'tostador' && !s.completed && s.min3AlertTriggered && !s.min3Watched
+    );
+    if (toasterAlertActive) {
+      toasterAlertBeepCooldown -= dt;
+      if (toasterAlertBeepCooldown <= 0) {
+        toasterAlertBeepCooldown = 1.35;
+        audioEngine.playAlertPulse(true);
+      }
+    } else {
+      toasterAlertBeepCooldown = 1.0;
+    }
     kitchen.syncFromSnapshot(snap);
     kitchen.update(dt, snap);
     hud.render(snap);

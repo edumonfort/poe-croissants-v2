@@ -103,14 +103,10 @@ export class HudController {
   private muted = false;
   private activePopover: MicroPopoverKind = null;
 
-  // Estado compacto de presets de los 3 hornos (con libertad de ajuste)
-  private convTemp = 170;
-  private convVent: VentilationLevel = 'media_baja';
-  private convDurS = 210; // 3:30
-  private rapidPreset = true;
-  private rapidDurS = 40;
-  private toasterTemp = 160;
-  private toasterDurS = 210;
+  // Presets compactos de los 3 hornos (null por defecto al abrir: no regala la respuesta)
+  private selectedConvPreset: string | null = null;
+  private selectedRapidPreset: string | null = null;
+  private selectedToasterPreset: string | null = null;
 
   // Contenedores DOM persistentes
   private worldBadgesEl!: HTMLDivElement;
@@ -208,19 +204,19 @@ export class HudController {
       j: snap.hygiene.jewelryRemoved,
       ppe: snap.hygiene.cofiaEquipped && snap.hygiene.cubrebocasEquipped && snap.hygiene.uniformeLimpioConfirmed,
       lots: snap.coldStorage.lots,
-      ct: this.convTemp,
-      cv: this.convVent,
-      cd: this.convDurS,
-      rp: this.rapidPreset,
-      rd: this.rapidDurS,
-      tt: this.toasterTemp,
-      td: this.toasterDurS,
+      cp: this.selectedConvPreset,
+      rp: this.selectedRapidPreset,
+      tp: this.selectedToasterPreset,
     });
   }
 
   openPopover(kind: MicroPopoverKind): void {
     if (this.activePopover === kind && kind !== null) return;
     this.activePopover = kind;
+    // Reiniciar selección a null cada vez que se abre un horno para no regalar la respuesta
+    if (kind === 'oven_convection') this.selectedConvPreset = null;
+    else if (kind === 'oven_rapid') this.selectedRapidPreset = null;
+    else if (kind === 'oven_toaster') this.selectedToasterPreset = null;
     this.lastPopoverHash = '';
     this.worldBadgesEl.style.visibility = kind ? 'hidden' : 'visible';
     if (!kind) {
@@ -274,8 +270,9 @@ export class HudController {
                 : '';
         const icon =
           t.severity === 'success' ? '✓' : t.severity === 'warning' ? '⚠' : t.severity === 'error' ? '⊘' : 'ℹ';
+        const cleanText = t.text.replace(/^[✓⚠⊘ℹ]\s*/u, '');
         div.className = `poe-toast ${cls}`;
-        div.textContent = `${icon} ${t.text}`;
+        div.textContent = `${icon} ${cleanText}`;
         this.toastStackEl.appendChild(div);
         this.toastEls.set(t.id, div);
       }
@@ -356,16 +353,23 @@ export class HudController {
       this.closePopover();
     }
 
-    const remainingS = Math.max(0, PHASE_TIMINGS.TOTAL_TARGET_DURATION_S - snap.elapsedS);
+    const remainingS = Math.max(0, PHASE_TIMINGS.MAX_VALID_DURATION_S - snap.elapsedS);
+    const overtimeS = snap.overtimeActive
+      ? Math.max(1, Math.floor(snap.elapsedS - PHASE_TIMINGS.MAX_VALID_DURATION_S))
+      : 0;
+    const clockDisplay = snap.overtimeActive ? `+${formatClock(overtimeS)}` : formatClock(remainingS);
     const uiHash = JSON.stringify({
       t: this.showTitle,
       act: snap.act,
       step: snap.step,
       done: snap.completedMilestones,
-      clk: Math.ceil(remainingS),
+      clk: clockDisplay,
       ov: snap.overtimeActive,
       hc: snap.hygiene.hygieneClean,
       ut: snap.hygiene.utensilEquipped,
+      dt: snap.hygiene.dirtyTrayRemoved,
+      ct: snap.hygiene.cleanTrayApproved,
+      cr: snap.hygiene.cleanRackApproved,
       int: snap.hygiene.interruptionTriggered && !snap.hygiene.interruptionResolved,
       sc: snap.score.total,
       m: this.muted,
@@ -373,7 +377,7 @@ export class HudController {
 
     if (uiHash !== this.lastUiHash) {
       this.lastUiHash = uiHash;
-      this.renderTopHud(snap, remainingS);
+      this.renderTopHud(snap, remainingS, clockDisplay);
       this.renderBottomHud(snap);
       if (snap.step === 'resumen') {
         this.renderSummaryOverlay(snap);
@@ -393,7 +397,7 @@ export class HudController {
     }
   }
 
-  private renderTopHud(snap: POESnapshot, remainingS: number): void {
+  private renderTopHud(snap: POESnapshot, remainingS: number, clockDisplay: string): void {
     const actLabel =
       snap.act === 'acto1'
         ? 'Acto 1'
@@ -408,7 +412,7 @@ export class HudController {
 
     const hygieneStatus =
       snap.hygiene.interruptionTriggered && !snap.hygiene.interruptionResolved
-        ? `<span class="status-pill danger">⚠ Re-lavar NOM-251</span>`
+        ? `<span class="status-pill danger">⚠ Re-lavar</span>`
         : snap.hygiene.hygieneClean
           ? `<span class="status-pill ok">✓ NOM-251 · ${
               snap.hygiene.utensilEquipped === 'guantes'
@@ -429,10 +433,10 @@ export class HudController {
               <span>Comandas</span>
               <span class="hud-phase-chip" data-testid="act-chip">${actLabel}</span>
             </div>
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+            <div class="hud-counter-clock-row">
               <span class="hud-progress-count" data-testid="order-counter">${snap.completedMilestones} / ${snap.totalMilestones}</span>
               <span class="hud-clock-badge mono ${remainingS <= 45 || snap.overtimeActive ? 'urgent' : ''}" data-testid="shift-clock">
-                ${formatClock(remainingS)}
+                ${clockDisplay}
               </span>
             </div>
           </div>
@@ -443,7 +447,7 @@ export class HudController {
         </div>
         <div class="hud-hygiene-strip">
           ${hygieneStatus}
-          <span class="mono" style="font-size:11.5px;color:#6e503b;" data-testid="hud-score">${snap.score.total} pts</span>
+          <span class="mono hud-score-num" data-testid="hud-score">${snap.score.total} pts</span>
         </div>
       </div>
 
@@ -467,6 +471,28 @@ export class HudController {
       return;
     }
     const meta = STEP_METADATA[snap.step];
+    let hintText = meta.hint;
+    if (snap.step === '1B_superficies') {
+      const pending: string[] = [];
+      if (!snap.hygiene.dirtyTrayRemoved) pending.push('retira la charola sucia');
+      if (!snap.hygiene.cleanTrayApproved && !snap.hygiene.cleanRackApproved) {
+        pending.push('confirma la charola limpia y la rejilla');
+      } else if (!snap.hygiene.cleanTrayApproved) {
+        pending.push('confirma la charola limpia');
+      } else if (!snap.hygiene.cleanRackApproved) {
+        pending.push('confirma la rejilla limpia');
+      }
+      if (snap.hygiene.utensilEquipped === 'mano_desnuda') {
+        pending.push('toma las pinzas');
+      }
+      if (pending.length > 0) {
+        const joined =
+          pending.length === 1
+            ? pending[0]
+            : `${pending.slice(0, -1).join(', ')} y ${pending[pending.length - 1]}`;
+        hintText = `${joined.charAt(0).toUpperCase()}${joined.slice(1)}.`;
+      }
+    }
     // GDD v2: CERO pestañas Frío/Encimera/Hornos, CERO barra de botones rápida pesada; solo tarjeta breve de paso
     this.bottomHudEl.innerHTML = `
       <div class="hud-card order-dock" data-testid="step-card">
@@ -474,7 +500,7 @@ export class HudController {
           <span class="order-title">${meta.title}</span>
           <span class="order-badge">${snap.cameraZone.replace('_', ' ')}</span>
         </div>
-        <div class="order-step-hint">${meta.hint}</div>
+        <div class="order-step-hint">${hintText}</div>
       </div>
     `;
   }
@@ -1462,10 +1488,26 @@ export class HudController {
     const worldA = this.kitchen.anchors.get(anchorMap[this.activePopover]);
     const proj = worldA ? this.projectToScreen(worldA) : { x: w * 0.5, y: h * 0.45, inFront: true };
 
-    const popW = Math.min(296, w - 24);
-    const estH = this.activePopover === 'oven_convection' ? 345 : 245;
-    const left = Math.round(THREE.MathUtils.clamp(proj.x - popW * 0.5, 12, w - popW - 12));
-    const top = Math.round(THREE.MathUtils.clamp(proj.y - 40, 118, Math.max(120, h - estH - 96)));
+    const popW = Math.min(308, w - 24);
+    const isOvenPop =
+      this.activePopover === 'oven_convection' ||
+      this.activePopover === 'oven_rapid' ||
+      this.activePopover === 'oven_toaster';
+    const estH = isOvenPop ? 248 : 220;
+    const isPortraitView = w < 640;
+
+    let left = Math.round(THREE.MathUtils.clamp(proj.x - popW * 0.5, 12, w - popW - 12));
+    let top = Math.round(THREE.MathUtils.clamp(proj.y - 40, 118, Math.max(120, h - estH - 96)));
+    if (isOvenPop) {
+      if (isPortraitView) {
+        // En 390x844 situar debajo de la encimera (y ~ 500..744) para dejar los 3 hornos 100 % visibles
+        left = Math.round((w - popW) * 0.5);
+        top = Math.round(THREE.MathUtils.clamp(h - estH - 100, 496, Math.max(496, h - estH - 94)));
+      } else {
+        // En 16:9 colocar arriba/izquierda compacto sin tapar los frentes de los hornos
+        top = Math.round(THREE.MathUtils.clamp(proj.y - 60, 82, Math.max(84, h - estH - 100)));
+      }
+    }
     card.style.left = `${left}px`;
     card.style.top = `${top}px`;
 
@@ -1494,12 +1536,13 @@ export class HudController {
     } else if (this.activePopover === 'cold_fridge') {
       const lotA = snap.coldStorage.lots.LOTE_A;
       const lotB = snap.coldStorage.lots.LOTE_B;
+      // Estilo neutro en todos los lotes PEPS (no delatar la respuesta correcta)
       card.innerHTML = `
         <div class="popover-head">
           <h3 class="popover-title">❄ Refrigeración 2 °C (0–4 °C)</h3>
           <button class="popover-close" id="pop-close" aria-label="Cerrar">✕</button>
         </div>
-        <button class="btn-poe primary" id="pop-lot-a" data-testid="btn-lot-a">
+        <button class="btn-poe" id="pop-lot-a" data-testid="btn-lot-a">
           📦 ${lotA.label} (${lotA.count} pz)
         </button>
         <button class="btn-poe" id="pop-lot-b" data-testid="btn-lot-b">
@@ -1511,12 +1554,13 @@ export class HudController {
     } else if (this.activePopover === 'cold_freezer') {
       const c1 = snap.coldStorage.lots.LOTE_C1;
       const c2 = snap.coldStorage.lots.LOTE_C2;
+      // Estilo neutro en todos los lotes PEPS (no delatar la respuesta correcta)
       card.innerHTML = `
         <div class="popover-head">
           <h3 class="popover-title">🧊 Congelación -18 °C (PEPS)</h3>
           <button class="popover-close" id="pop-close" aria-label="Cerrar">✕</button>
         </div>
-        <button class="btn-poe primary" id="pop-lot-c1" data-testid="btn-lot-c1">
+        <button class="btn-poe" id="pop-lot-c1" data-testid="btn-lot-c1">
           🔄 ${c1.label} → 0–4 °C
         </button>
         <button class="btn-poe" id="pop-lot-c2" data-testid="btn-lot-c2">
@@ -1526,194 +1570,134 @@ export class HudController {
       card.querySelector('#pop-lot-c1')?.addEventListener('click', () => this.actions.onRotatePeps('LOTE_C1'));
       card.querySelector('#pop-lot-c2')?.addEventListener('click', () => this.actions.onRotatePeps('LOTE_C2'));
     } else if (this.activePopover === 'oven_convection') {
+      const convPresets = [
+        { id: 'conv_230', temp: 170, vent: 'media_baja' as VentilationLevel, durS: 150, line1: '170 °C · M-Baja', line2: '02:30 min' },
+        { id: 'conv_330', temp: 170, vent: 'media_baja' as VentilationLevel, durS: 210, line1: '170 °C · M-Baja', line2: '03:30 min' },
+        { id: 'conv_430', temp: 165, vent: 'media_baja' as VentilationLevel, durS: 270, line1: '165 °C · M-Baja', line2: '04:30 min' },
+        { id: 'conv_530', temp: 170, vent: 'media_baja' as VentilationLevel, durS: 330, line1: '170 °C · M-Baja', line2: '05:30 min' },
+      ];
+      const chosen = convPresets.find((p) => p.id === this.selectedConvPreset) ?? null;
       card.innerHTML = `
         <div class="popover-head">
           <h3 class="popover-title">🔥 Convección</h3>
           <button class="popover-close" id="pop-close" aria-label="Cerrar">✕</button>
         </div>
-        <div class="popover-group">
-          <span class="popover-label">Temperatura (°C)</span>
-          <div class="chip-row">
-            ${[165, 170, 185]
-              .map(
-                (t) =>
-                  `<button class="chip-opt mono ${this.convTemp === t ? 'selected' : ''}" data-ctemp="${t}">${t}°C</button>`
-              )
-              .join('')}
-          </div>
-        </div>
-        <div class="popover-group">
-          <span class="popover-label">Ventilación</span>
-          <div class="chip-row">
-            ${(
-              [
-                ['baja', 'Baja'],
-                ['media_baja', 'Media-Baja'],
-                ['alta', 'Alta'],
-              ] as const
+        <div class="preset-grid-2">
+          ${convPresets
+            .map(
+              (p) =>
+                `<button class="chip-opt preset-btn ${this.selectedConvPreset === p.id ? 'selected' : ''}" data-conv-preset="${p.id}" data-testid="preset-${p.id}">
+                  <span>${p.line1}</span>
+                  <span class="mono preset-sub">${p.line2}</span>
+                </button>`
             )
-              .map(
-                ([v, lbl]) =>
-                  `<button class="chip-opt ${this.convVent === v ? 'selected' : ''}" data-cvent="${v}">${lbl}</button>`
-              )
-              .join('')}
-          </div>
+            .join('')}
         </div>
-        <div class="popover-group">
-          <span class="popover-label">Tiempo POE</span>
-          <div class="chip-row">
-            ${[
-              [150, '2:30'],
-              [210, '3:30'],
-              [270, '4:30'],
-              [330, '5:30'],
-            ]
-              .map(
-                ([s, lbl]) =>
-                  `<button class="chip-opt mono ${this.convDurS === s ? 'selected' : ''}" data-cdur="${s}">${lbl}</button>`
-              )
-              .join('')}
-          </div>
-        </div>
-        <button class="btn-poe primary" id="pop-bake-conv" data-testid="btn-bake-conv">🔥 Hornear</button>
+        <button class="btn-poe primary" id="pop-bake-conv" data-testid="btn-bake-conv" ${chosen ? '' : 'disabled'}>
+          ${chosen ? '🔥 Hornear' : 'Elige un programa'}
+        </button>
       `;
-      card.querySelectorAll<HTMLButtonElement>('[data-ctemp]').forEach((b) =>
+      card.querySelectorAll<HTMLButtonElement>('[data-conv-preset]').forEach((b) =>
         b.addEventListener('click', () => {
-          this.convTemp = Number(b.dataset.ctemp);
-          this.lastPopoverHash = '';
-          this.renderPopover();
-        })
-      );
-      card.querySelectorAll<HTMLButtonElement>('[data-cvent]').forEach((b) =>
-        b.addEventListener('click', () => {
-          this.convVent = b.dataset.cvent as VentilationLevel;
-          this.lastPopoverHash = '';
-          this.renderPopover();
-        })
-      );
-      card.querySelectorAll<HTMLButtonElement>('[data-cdur]').forEach((b) =>
-        b.addEventListener('click', () => {
-          this.convDurS = Number(b.dataset.cdur);
+          this.selectedConvPreset = b.dataset.convPreset ?? null;
           this.lastPopoverHash = '';
           this.renderPopover();
         })
       );
       card.querySelector('#pop-bake-conv')?.addEventListener('click', () => {
+        if (!chosen) return;
         this.actions.onStartBake({
           equipment: 'conveccion',
-          params: { temperatureC: this.convTemp, ventilation: this.convVent, poeDurationS: this.convDurS },
+          params: { temperatureC: chosen.temp, ventilation: chosen.vent, poeDurationS: chosen.durS },
         });
         this.closePopover();
       });
     } else if (this.activePopover === 'oven_rapid') {
+      const rapidPresets = [
+        {
+          id: 'rapid_man_40',
+          label: 'Manual · 160 °C (50/40%) · 40 s',
+          params: { presetPanaderia: false, temperatureC: 160, microwavePct: 50, hotAirPct: 40, poeDurationS: 40 },
+        },
+        {
+          id: 'rapid_pan_40',
+          label: 'Prog. Panadería · 180 °C (20/60%) · 40 s',
+          params: { presetPanaderia: true, temperatureC: 180, microwavePct: 20, hotAirPct: 60, poeDurationS: 40 },
+        },
+        {
+          id: 'rapid_pan_60',
+          label: 'Prog. Panadería · 180 °C (20/60%) · 60 s',
+          params: { presetPanaderia: true, temperatureC: 180, microwavePct: 20, hotAirPct: 60, poeDurationS: 60 },
+        },
+      ];
+      const chosen = rapidPresets.find((p) => p.id === this.selectedRapidPreset) ?? null;
       card.innerHTML = `
         <div class="popover-head">
           <h3 class="popover-title">⚡ Horno Rápido</h3>
           <button class="popover-close" id="pop-close" aria-label="Cerrar">✕</button>
         </div>
-        <div class="popover-group">
-          <span class="popover-label">Programa</span>
-          <div class="chip-row">
-            <button class="chip-opt ${this.rapidPreset ? 'selected' : ''}" id="pop-rp-pan">
-              Prog. Panadería (180° · 20/60%)
-            </button>
-            <button class="chip-opt ${!this.rapidPreset ? 'selected' : ''}" id="pop-rp-man">
-              Manual (160° · 50/40%)
-            </button>
-          </div>
+        <div class="preset-stack">
+          ${rapidPresets
+            .map(
+              (p) =>
+                `<button class="chip-opt preset-row-btn ${this.selectedRapidPreset === p.id ? 'selected' : ''}" data-rapid-preset="${p.id}" data-testid="preset-${p.id}">
+                  ${p.label}
+                </button>`
+            )
+            .join('')}
         </div>
-        <div class="popover-group">
-          <span class="popover-label">Tiempo POE</span>
-          <div class="chip-row">
-            ${[20, 40, 60]
-              .map(
-                (s) =>
-                  `<button class="chip-opt mono ${this.rapidDurS === s ? 'selected' : ''}" data-rdur="${s}">${s} s</button>`
-              )
-              .join('')}
-          </div>
-        </div>
-        <button class="btn-poe primary" id="pop-bake-rapid" data-testid="btn-bake-rapid">🔥 Hornear</button>
+        <button class="btn-poe primary" id="pop-bake-rapid" data-testid="btn-bake-rapid" ${chosen ? '' : 'disabled'}>
+          ${chosen ? '🔥 Hornear' : 'Elige un programa'}
+        </button>
       `;
-      card.querySelector('#pop-rp-pan')?.addEventListener('click', () => {
-        this.rapidPreset = true;
-        this.lastPopoverHash = '';
-        this.renderPopover();
-      });
-      card.querySelector('#pop-rp-man')?.addEventListener('click', () => {
-        this.rapidPreset = false;
-        this.lastPopoverHash = '';
-        this.renderPopover();
-      });
-      card.querySelectorAll<HTMLButtonElement>('[data-rdur]').forEach((b) =>
+      card.querySelectorAll<HTMLButtonElement>('[data-rapid-preset]').forEach((b) =>
         b.addEventListener('click', () => {
-          this.rapidDurS = Number(b.dataset.rdur);
+          this.selectedRapidPreset = b.dataset.rapidPreset ?? null;
           this.lastPopoverHash = '';
           this.renderPopover();
         })
       );
       card.querySelector('#pop-bake-rapid')?.addEventListener('click', () => {
-        this.actions.onStartBake({
-          equipment: 'horno_rapido',
-          params: this.rapidPreset
-            ? { presetPanaderia: true, temperatureC: 180, microwavePct: 20, hotAirPct: 60, poeDurationS: this.rapidDurS }
-            : { presetPanaderia: false, temperatureC: 160, microwavePct: 50, hotAirPct: 40, poeDurationS: this.rapidDurS },
-        });
+        if (!chosen) return;
+        this.actions.onStartBake({ equipment: 'horno_rapido', params: chosen.params });
         this.closePopover();
       });
     } else if (this.activePopover === 'oven_toaster') {
+      const toasterPresets = [
+        { id: 'toast_160_200', label: '160 °C · 02:00 min', params: { temperatureC: 160, poeDurationS: 120 } },
+        { id: 'toast_180_330', label: '180 °C · 03:30 min', params: { temperatureC: 180, poeDurationS: 210 } },
+        { id: 'toast_160_330', label: '160 °C · 03:30 min', params: { temperatureC: 160, poeDurationS: 210 } },
+      ];
+      const chosen = toasterPresets.find((p) => p.id === this.selectedToasterPreset) ?? null;
       card.innerHTML = `
         <div class="popover-head">
           <h3 class="popover-title">🔥 Tostador / Air-Fryer</h3>
           <button class="popover-close" id="pop-close" aria-label="Cerrar">✕</button>
         </div>
-        <div class="popover-group">
-          <span class="popover-label">Temperatura (°C)</span>
-          <div class="chip-row">
-            ${[160, 180]
-              .map(
-                (t) =>
-                  `<button class="chip-opt mono ${this.toasterTemp === t ? 'selected' : ''}" data-ttemp="${t}">${t}°C</button>`
-              )
-              .join('')}
-          </div>
+        <div class="preset-stack">
+          ${toasterPresets
+            .map(
+              (p) =>
+                `<button class="chip-opt preset-row-btn mono ${this.selectedToasterPreset === p.id ? 'selected' : ''}" data-toaster-preset="${p.id}" data-testid="preset-${p.id}">
+                  ${p.label}
+                </button>`
+            )
+            .join('')}
         </div>
-        <div class="popover-group">
-          <span class="popover-label">Tiempo POE (Vigilar Min 3)</span>
-          <div class="chip-row">
-            ${[
-              [120, '2:00'],
-              [210, '3:30'],
-              [300, '5:00'],
-            ]
-              .map(
-                ([s, lbl]) =>
-                  `<button class="chip-opt mono ${this.toasterDurS === s ? 'selected' : ''}" data-tdur="${s}">${lbl}</button>`
-              )
-              .join('')}
-          </div>
-        </div>
-        <button class="btn-poe primary" id="pop-bake-toaster" data-testid="btn-bake-toaster">🔥 Hornear</button>
+        <button class="btn-poe primary" id="pop-bake-toaster" data-testid="btn-bake-toaster" ${chosen ? '' : 'disabled'}>
+          ${chosen ? '🔥 Hornear' : 'Elige un programa'}
+        </button>
       `;
-      card.querySelectorAll<HTMLButtonElement>('[data-ttemp]').forEach((b) =>
+      card.querySelectorAll<HTMLButtonElement>('[data-toaster-preset]').forEach((b) =>
         b.addEventListener('click', () => {
-          this.toasterTemp = Number(b.dataset.ttemp);
-          this.lastPopoverHash = '';
-          this.renderPopover();
-        })
-      );
-      card.querySelectorAll<HTMLButtonElement>('[data-tdur]').forEach((b) =>
-        b.addEventListener('click', () => {
-          this.toasterDurS = Number(b.dataset.tdur);
+          this.selectedToasterPreset = b.dataset.toasterPreset ?? null;
           this.lastPopoverHash = '';
           this.renderPopover();
         })
       );
       card.querySelector('#pop-bake-toaster')?.addEventListener('click', () => {
-        this.actions.onStartBake({
-          equipment: 'tostador',
-          params: { temperatureC: this.toasterTemp, poeDurationS: this.toasterDurS },
-        });
+        if (!chosen) return;
+        this.actions.onStartBake({ equipment: 'tostador', params: chosen.params });
         this.closePopover();
       });
     }

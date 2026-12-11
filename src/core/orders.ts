@@ -218,7 +218,7 @@ export const POE_FEEDBACK_MESSAGES = {
     'PEPS: extrae primero el lote de entrada más antigua (Lote A 07:00)',
   PEPS_FREEZER_BLOCKED:
     'PEPS (-18 °C): rota primero el lote más antiguo (Lote C-1 Día 1) hacia refrigeración 0–4 °C',
-  SPACING_TOO_CLOSE: '⚠ Gap < 3 cm',
+  SPACING_TOO_CLOSE: 'Gap < 3 cm',
   SPACING_OK: '3 cm ✓',
   ATOMIZER_EXCESS:
     'Exceso de agua: un atomizado ligero basta',
@@ -232,7 +232,7 @@ export const POE_FEEDBACK_MESSAGES = {
     'El horno rápido requiere pieza a temperatura ambiente (35–45 s)',
   RAPID_OVEN_TIP:
     'Horno rápido: Prog. Panadería o 180 °C, 20% MW, 60% aire, 35–45 s.',
-  TOASTER_MIN3_BADGE: '⚠ Min 3 — Vigilar puntas',
+  TOASTER_MIN3_BADGE: 'Min 3 — Vigilar puntas del tostador',
   TOASTER_TIP:
     'Tostador/freidora de aire: 160 °C por 3–4 min y vigilar al Minuto 3.',
   MICROWAVE_FORBIDDEN:
@@ -245,4 +245,6 @@ export const POE_FEEDBACK_MESSAGES = {
     'Núcleo a 54.8 °C (< 65 °C). Devuelve al horno hasta alcanzar mínimo 65 °C internos.',
   DOUBLE_REHEAT_BLOCKED:
     'Pierde calidad óptima después de 15 min. Prohibido recalentar una misma pieza dos veces; regístrala como merma operativa.',
+  OVERTIME_ACTIVE:
+    'Tiempo cumplido: termina el servicio (Ritmo 50/100)',
 } as const;

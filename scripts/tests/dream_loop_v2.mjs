@@ -289,7 +289,8 @@ async function run() {
       trapBadgeText: document.querySelector('[data-testid="badge-microwave-trap"]')?.textContent?.trim() || null,
     }));
 
-    // Completar 2B + 2C Tostador (Min 3) + 2D Interrupción + 3A Corte/Horno -> 3A Montaje frío
+    // Completar 2B + 2C Tostador (Min 3 con ventana 4.8 s) + 2D Interrupción + 3A Corte/Horno -> 3A Montaje frío
+    await page.click('[data-testid="preset-rapid_pan_40"]', { timeout: 8000 });
     await page.click('#pop-bake-rapid', { timeout: 8000 });
     await page.evaluate(() => {
       const eng = window.__POE_ENGINE__;
@@ -301,7 +302,7 @@ async function run() {
       eng.startBake({ equipment: 'tostador', params: { temperatureC: 160, poeDurationS: 210 } });
       dbg.tickSim(12.2);
       eng.watchToaster();
-      dbg.tickSim(3.0);
+      dbg.tickSim(5.0);
       dbg.tickSim(4);
       eng.serveCurrentStepPieces();
       // Interrupción NOM-251 (con pinzas: re-lavado 100 %)
@@ -577,7 +578,7 @@ async function run() {
       eng.startBake({ equipment: 'tostador', params: { temperatureC: 160, poeDurationS: 210 } });
       dbg.tickSim(12.2);
       eng.watchToaster();
-      dbg.tickSim(3.0);
+      dbg.tickSim(5.0);
       eng.serveCurrentStepPieces();
       eng.discardUsedGloves();
       eng.scrubHands(100);

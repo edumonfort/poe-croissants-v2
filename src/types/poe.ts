@@ -114,11 +114,11 @@ export const DUAL_CLOCK_CONFIG = {
   REST_RACK_POE_S: 60, // 01:00 -> 4 s
   REST_RACK_REAL_S: 4,
   TOASTER_SCALE: 15,
-  TOASTER_POE_S: 210, // 03:30 -> 14 s (con ventana vigilancia 2.5 s desde 12 s)
-  TOASTER_REAL_S: 14.5,
+  TOASTER_POE_S: 210, // 03:30 -> 12 s hasta Min 3 + 4.8 s ventana alerta ralentizada = 16.8 s reales
+  TOASTER_REAL_S: 16.8,
   TOASTER_ALERT_POE_S: 180, // 03:00 -> 12 s reales
   TOASTER_ALERT_REAL_S: 12,
-  TOASTER_WATCH_WINDOW_REAL_S: 2.5,
+  TOASTER_WATCH_WINDOW_REAL_S: 4.8,
   RAPID_OVEN_POE_S: 40, // 00:40 -> 7 s reales
   RAPID_OVEN_REAL_S: 7,
   RAPID_OVEN_SCALE: 40 / 7,

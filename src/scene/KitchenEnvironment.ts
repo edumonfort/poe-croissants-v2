@@ -1445,7 +1445,12 @@ export class KitchenEnvironment {
   }
 
   setDraggingPiece(pieceId: string | null, worldPos?: THREE.Vector3): void {
+    const prevId = this.draggingPieceId;
     this.draggingPieceId = pieceId;
+    if (!pieceId && prevId) {
+      const prevVis = this.pieceVisuals.get(prevId);
+      if (prevVis) prevVis.blobShadow.visible = false;
+    }
     if (pieceId && worldPos) {
       const vis = this.pieceVisuals.get(pieceId);
       if (vis) {
@@ -1454,6 +1459,10 @@ export class KitchenEnvironment {
         vis.blobShadow.position.y = -(vis.group.position.y - COUNTER_TOP_Y - 0.004);
       }
     }
+  }
+
+  getDraggingPieceId(): string | null {
+    return this.draggingPieceId;
   }
 
   getPieceWorldPos(pieceId: string): THREE.Vector3 | null {

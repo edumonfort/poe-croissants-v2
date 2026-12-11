@@ -125,11 +125,19 @@ body,
   gap: 6px;
 }
 
+.hud-counter-clock-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
 .hud-progress-count {
   font-size: 19px;
   font-weight: 800;
   line-height: 1.15;
   color: var(--text-cocoa);
+  white-space: nowrap;
 }
 
 .hud-phase-chip {
@@ -141,16 +149,19 @@ body,
   color: #7c4d24;
   text-transform: uppercase;
   letter-spacing: 0.03em;
+  flex-shrink: 0;
 }
 
 .hud-clock-badge {
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 700;
-  padding: 2px 7px;
+  padding: 2px 6px;
   border-radius: 9px;
   background: #f6ebd7;
   border: 1px solid var(--border-soft);
   color: var(--text-cocoa);
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .hud-clock-badge.urgent {
@@ -190,9 +201,16 @@ body,
   align-items: center;
   justify-content: space-between;
   gap: 6px;
+  min-width: 0;
   font-size: 11.5px;
   font-weight: 700;
   white-space: nowrap;
+}
+
+.hud-score-num {
+  font-size: 11.5px;
+  color: #6e503b;
+  flex-shrink: 0;
 }
 
 .status-pill {
@@ -204,6 +222,9 @@ body,
   font-size: 11px;
   font-weight: 800;
   white-space: nowrap;
+  max-width: 162px;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .status-pill.ok {
@@ -644,6 +665,46 @@ body,
   color: #fff;
 }
 
+.preset-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.preset-btn {
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 6px;
+  font-size: 12px;
+  line-height: 1.15;
+}
+
+.preset-sub {
+  font-size: 12.5px;
+  font-weight: 800;
+  opacity: 0.92;
+}
+
+.preset-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.preset-row-btn {
+  width: 100%;
+  padding: 6px 10px;
+  font-size: 12.5px;
+  line-height: 1.2;
+}
+
+.btn-poe:disabled {
+  opacity: 0.52;
+  cursor: not-allowed;
+  filter: grayscale(0.28);
+  box-shadow: none;
+}
+
 .btn-poe {
   pointer-events: auto;
   min-height: 48px;
@@ -780,23 +841,35 @@ body,
 /* ==================== RESPONSIVE MÓVIL VERTICAL (9:16) ==================== */
 @media (max-aspect-ratio: 85/100), (max-width: 640px) {
   .hud-progress-card {
-    min-width: 174px;
-    max-width: 244px;
-    padding: 7px 10px;
+    width: min(232px, calc(100vw - 84px));
+    min-width: 176px;
+    max-width: 236px;
+    padding: 7px 9px;
     gap: 4px;
   }
 
   .hud-croissant-icon {
-    width: 28px;
-    height: 28px;
+    width: 26px;
+    height: 26px;
   }
 
   .hud-progress-count {
-    font-size: 16px;
+    font-size: 15.5px;
   }
 
   .hud-clock-badge {
-    font-size: 12.5px;
+    font-size: 12px;
+    padding: 2px 5px;
+  }
+
+  .status-pill {
+    font-size: 10px;
+    padding: 2px 6px;
+    max-width: 140px;
+  }
+
+  .hud-score-num {
+    font-size: 10.5px;
   }
 
   .hud-toast-stack {

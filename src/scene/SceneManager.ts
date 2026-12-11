@@ -165,6 +165,7 @@ export class SceneManager {
     this.camera.position.copy(this.currentPos);
     this.camera.up.set(0, 1, 0);
     this.camera.lookAt(this.currentLook);
+    this.camera.updateMatrixWorld(true);
   }
 
   private computeDesiredCamera(): void {

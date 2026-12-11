@@ -9,6 +9,7 @@ import { POE_FEEDBACK_MESSAGES, STEP_METADATA } from '../../src/core/orders';
 import {
   CameraZone,
   DUAL_CLOCK_CONFIG,
+  FeedbackMessage,
   GEOMETRY_CONSTANTS,
   PHASE_TIMINGS,
   POEGameEvent,
@@ -137,7 +138,7 @@ function advanceToAct3(
   ).toBe(true);
   engine.tick(12);
   expect(engine.watchToaster().ok).toBe(true);
-  engine.tick(2.5);
+  engine.tick(4.8);
   expect(engine.serveCurrentStepPieces().ok).toBe(true);
   expect(engine.getSnapshot().step).toBe('2D_interrupcion');
 
@@ -175,7 +176,7 @@ describe('1. Doble reloj (realToPoeSeconds / poeToRealSeconds)', () => {
     expect(realToPoeSeconds('horno_rapido', 7)).toBeCloseTo(40, 6);
     expect(poeToRealSeconds('horno_rapido', 40)).toBeCloseTo(7, 6);
 
-    // Tostador (alerta Min 3 = 180s POE / 12s real; ciclo 210s POE -> 14.5s real)
+    // Tostador (alerta Min 3 = 180s POE / 12s real; ciclo 210s POE -> 16.8s real)
     expect(realToPoeSeconds('tostador', 12)).toBe(180);
     expect(poeToRealSeconds('tostador', 180)).toBe(12);
     expect(poeToRealSeconds('tostador', DUAL_CLOCK_CONFIG.TOASTER_POE_S)).toBe(
@@ -277,6 +278,36 @@ describe('2. checkTraySpacing en charola 0.40 x 0.30 m', () => {
     );
     expect(optimal.edgeViolations).toHaveLength(0);
     expect(optimal.message).toBe(POE_FEEDBACK_MESSAGES.SPACING_OK);
+  });
+
+  it('muestra "2.9 cm" (sin "3.0 cm" ni "⚠") con gap de 0.0298 m y oculta IDs internos en violaciones de borde/fuera de charola', () => {
+    // 2 piezas con rot=0 (halfX=0.075) separadas 0.1798 m entre centros -> gap = 0.0298 m
+    const gapRes = checkTraySpacing([
+      { id: 'croissant_1', x: -0.0899, z: 0, rotationY: 0 },
+      { id: 'croissant_2', x: 0.0899, z: 0, rotationY: 0 },
+    ]);
+    expect(gapRes.valid).toBe(false);
+    expect(gapRes.minGapM).toBeCloseTo(0.0298, 5);
+    expect(gapRes.message).toContain('2.9 cm');
+    expect(gapRes.message).not.toContain('3.0 cm');
+    expect(gapRes.message).not.toContain('⚠');
+
+    // Borde cercano y fuera de charola sin exponer croissant_ o item_
+    const edgeWithCroissantId = checkTraySpacing([
+      { id: 'croissant_3', x: 0.12, z: 0, rotationY: 0 },
+    ]);
+    expect(edgeWithCroissantId.valid).toBe(false);
+    expect(edgeWithCroissantId.message).not.toContain('croissant_');
+    expect(edgeWithCroissantId.message).not.toContain('item_');
+    expect(edgeWithCroissantId.violations.join(' ')).not.toContain('croissant_');
+    expect(edgeWithCroissantId.violations.join(' ')).not.toContain('item_');
+
+    const outsideWithDefaultId = checkTraySpacing([{ x: 0.15, z: 0, rotationY: 0 }]);
+    expect(outsideWithDefaultId.valid).toBe(false);
+    expect(outsideWithDefaultId.message).not.toContain('croissant_');
+    expect(outsideWithDefaultId.message).not.toContain('item_');
+    expect(outsideWithDefaultId.violations.join(' ')).not.toContain('croissant_');
+    expect(outsideWithDefaultId.violations.join(' ')).not.toContain('item_');
   });
 });
 
@@ -712,7 +743,7 @@ describe('4. Acto 2 — Hornos, Microondas Trampa, Tostador e Interrupción NOM-
     ).toBe(true);
     engine.tick(12);
     expect(engine.watchToaster().ok).toBe(true);
-    engine.tick(2.5);
+    engine.tick(4.8);
     expect(engine.serveCurrentStepPieces().ok).toBe(true);
 
     // Interrupción NOM-251
@@ -785,8 +816,8 @@ describe('4. Acto 2 — Hornos, Microondas Trampa, Tostador e Interrupción NOM-
     expect(engine.getSnapshot().tasks.find((t) => t.id === 4)!.optimal).toBe(true);
   });
 
-  it('Tostador (160 °C, 3:30): alerta a los 12 s, ventana de 2.5 s, vigilancia correcta vs puntas quemadas si se ignora', () => {
-    // Caso 1: vigilancia correcta dentro de ventana de 2.5 s
+  it('Tostador (160 °C, 3:30): alerta a los 12 s, ventana de 4.8 s (16.8 s total), vigilancia a los 16.0 s protege puntas vs ignorarla quema puntas', () => {
+    // Caso 1: vigilancia correcta a los 16.0 s (4.0 s reales tras la alerta de 12 s)
     const eventsOk: POEGameEvent[] = [];
     const engineOk = new POEEngine({ onEvent: (e) => eventsOk.push(e) });
     advanceToStep2C(engineOk);
@@ -808,10 +839,10 @@ describe('4. Acto 2 — Hornos, Microondas Trampa, Tostador e Interrupción NOM-
     const slotOk = engineOk.getSnapshot().ovenSlots[0];
     expect(slotOk.min3AlertTriggered).toBe(true);
 
-    // Vigilar dentro de la ventana de 2.5 s
-    engineOk.tick(1);
+    // Vigilar a los 16.0 s (4.0 s reales tras la alerta) dentro de la ventana de 4.8 s
+    engineOk.tick(4);
     expect(engineOk.watchToaster().ok).toBe(true);
-    engineOk.tick(1.5);
+    engineOk.tick(0.8);
 
     const p5Ok = engineOk.getSnapshot().pieces.find((p) => p.taskId === 5)!;
     expect(p5Ok.toasterWatchedAtMin3).toBe(true);
@@ -820,7 +851,7 @@ describe('4. Acto 2 — Hornos, Microondas Trampa, Tostador e Interrupción NOM-
     expect(engineOk.serveCurrentStepPieces().ok).toBe(true);
     expect(engineOk.getSnapshot().tasks.find((t) => t.id === 5)!.optimal).toBe(true);
 
-    // Caso 2: ignorar alerta -> puntas quemadas al completar 14.5 s
+    // Caso 2: sin vigilar sigue activo a los 16.3 s (+4.3 s desde alerta) e ignorarla > 16.8 s quema las puntas
     const eventsBurn: POEGameEvent[] = [];
     const engineBurn = new POEEngine({ onEvent: (e) => eventsBurn.push(e) });
     advanceToStep2C(engineBurn);
@@ -832,7 +863,18 @@ describe('4. Acto 2 — Hornos, Microondas Trampa, Tostador e Interrupción NOM-
       }).ok
     ).toBe(true);
 
-    engineBurn.tick(14.5);
+    engineBurn.tick(12);
+    expect(eventsBurn.some((e) => e.type === 'toaster_min3_alert')).toBe(true);
+
+    // A los 16.3 s (+4.3 s desde la alerta) el slot sigue activo con alerta encendida
+    engineBurn.tick(4.3);
+    const slotAt16_3 = engineBurn.getSnapshot().ovenSlots[0];
+    expect(slotAt16_3).toBeDefined();
+    expect(slotAt16_3.completed).toBe(false);
+    expect(slotAt16_3.min3AlertTriggered).toBe(true);
+
+    // Avanzar más allá de 16.8 s sin vigilar -> puntas quemadas
+    engineBurn.tick(0.6);
     expect(eventsBurn.some((e) => e.type === 'toaster_burnt_tips')).toBe(true);
     const p5Burnt = engineBurn.getSnapshot().pieces.find((p) => p.taskId === 5)!;
     expect(p5Burnt.burntTips).toBe(true);
@@ -853,7 +895,7 @@ describe('4. Acto 2 — Hornos, Microondas Trampa, Tostador e Interrupción NOM-
     ).toBe(true);
     engineTongs.tick(12);
     expect(engineTongs.watchToaster().ok).toBe(true);
-    engineTongs.tick(2.5);
+    engineTongs.tick(4.8);
     expect(engineTongs.serveCurrentStepPieces().ok).toBe(true);
     expect(engineTongs.getSnapshot().step).toBe('2D_interrupcion');
     expect(engineTongs.getSnapshot().hygiene.utensilEquipped).toBe('pinzas');
@@ -874,7 +916,7 @@ describe('4. Acto 2 — Hornos, Microondas Trampa, Tostador e Interrupción NOM-
     ).toBe(true);
     engineGloves.tick(12);
     expect(engineGloves.watchToaster().ok).toBe(true);
-    engineGloves.tick(2.5);
+    engineGloves.tick(4.8);
     expect(engineGloves.serveCurrentStepPieces().ok).toBe(true);
     expect(engineGloves.getSnapshot().step).toBe('2D_interrupcion');
     expect(engineGloves.getSnapshot().hygiene.glovesDirtyAfterInterruption).toBe(true);
@@ -1254,7 +1296,7 @@ describe('6. Recorrido completo óptimo de los 3 Actos', () => {
     ).toBe(true);
     engine.tick(12);
     expect(engine.watchToaster().ok).toBe(true);
-    engine.tick(2.5);
+    engine.tick(4.8);
     expect(engine.serveCurrentStepPieces().ok).toBe(true);
 
     // Interrupción NOM-251 (higiene)
@@ -1347,5 +1389,38 @@ describe('6. Recorrido completo óptimo de los 3 Actos', () => {
     expect(finalSnap.evaluation.criticalFailures).toHaveLength(0);
     expect(finalSnap.evaluation.failedRules).toHaveLength(0);
     expect(events.some((e) => e.type === 'game_finished')).toBe(true);
+  });
+});
+
+// ============================================================================
+// 7. PRÓRROGA (overtimeActive)
+// ============================================================================
+
+describe('7. Prórroga (overtimeActive)', () => {
+  it('activa overtimeActive al superar 360 s, emite 1 feedback OVERTIME_ACTIVE y no lo duplica en ticks posteriores', () => {
+    const feedbacks: FeedbackMessage[] = [];
+    const engine = new POEEngine({ onFeedback: (fb) => feedbacks.push(fb) });
+
+    // Hasta exactamente 360 s no debe activarse prórroga
+    engine.tick(PHASE_TIMINGS.MAX_VALID_DURATION_S);
+    expect(engine.getSnapshot().elapsedS).toBe(PHASE_TIMINGS.MAX_VALID_DURATION_S);
+    expect(engine.getSnapshot().overtimeActive).toBe(false);
+    expect(feedbacks.filter((f) => f.code === 'OVERTIME_ACTIVE')).toHaveLength(0);
+
+    // Al superar 360 s activa overtimeActive y emite exactamente 1 feedback OVERTIME_ACTIVE
+    engine.tick(1);
+    expect(engine.getSnapshot().elapsedS).toBeGreaterThan(PHASE_TIMINGS.MAX_VALID_DURATION_S);
+    expect(engine.getSnapshot().overtimeActive).toBe(true);
+    const overtimeFeedbacks = feedbacks.filter((f) => f.code === 'OVERTIME_ACTIVE');
+    expect(overtimeFeedbacks).toHaveLength(1);
+    expect(overtimeFeedbacks[0].message).toBe(
+      'Tiempo cumplido: termina el servicio (Ritmo 50/100)'
+    );
+
+    // Ticks posteriores no duplican el feedback
+    engine.tick(5);
+    engine.tick(30);
+    expect(engine.getSnapshot().overtimeActive).toBe(true);
+    expect(feedbacks.filter((f) => f.code === 'OVERTIME_ACTIVE')).toHaveLength(1);
   });
 });
