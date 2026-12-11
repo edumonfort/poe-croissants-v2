@@ -1,0 +1,11 @@
+{
+  "task_id": "bdda0595-7ab0-4d53-82fc-d4cc236c77fd",
+  "credits_start": 530,
+  "credits_spent": 55,
+  "budget_limit": 120,
+  "files": [
+    "customer_animated.glb",
+    "customer_rigged.glb",
+    "customer_static.glb"
+  ]
+}

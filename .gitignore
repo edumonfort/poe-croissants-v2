@@ -1,0 +1,4 @@
+node_modules/
+dream-loop/
+.DS_Store
+*.log
